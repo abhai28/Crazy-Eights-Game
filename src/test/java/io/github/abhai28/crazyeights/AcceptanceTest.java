@@ -12,7 +12,7 @@
 package io.github.abhai28.crazyeights;
 
 import org.junit.jupiter.api.*;
-import org.openqa.selenium.Alert;
+
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
@@ -73,10 +73,11 @@ public class AcceptanceTest {
         for (int i = 0; i < numPlayers; i++) {
             if (drivers.size() <= i) drivers.add(new ChromeDriver(options));
             waits.add(new WebDriverWait(drivers.get(i), Duration.ofSeconds(10), Duration.ofMillis(50)));
-            drivers.get(i).get("http://localhost:" + port + "/main.css");
-            ((JavascriptExecutor) drivers.get(i)).executeScript("sessionStorage.clear()");
+            if (drivers.get(i).getCurrentUrl().startsWith("http://localhost:")) {
+                ((JavascriptExecutor) drivers.get(i)).executeScript("sessionStorage.clear()");
+            }
             drivers.get(i).get("http://localhost:" + port);
-            waits.get(i).until(ExpectedConditions.elementToBeClickable(By.id("usernameBtn"))).click();
+            waits.get(i).until(ExpectedConditions.elementToBeClickable(By.id("joinRoom"))).click();
             waits.get(i).until(ExpectedConditions.textToBe(By.id("playerID"), "Player: " + (i + 1)));
         }
         for (WebDriverWait wait : waits) {
@@ -90,13 +91,39 @@ public class AcceptanceTest {
         drivers.forEach(WebDriver::quit);
     }
 
+    @Test
+    @DirtiesContext
+    void narrowScreenSupportsRulesAndKeyboardPlay() {
+        WebDriver driver = drivers.get(0);
+        var chrome = (ChromeDriver) driver;
+        var wait = waits.get(0);
+        try {
+            chrome.executeCdpCommand("Emulation.setDeviceMetricsOverride",
+                    java.util.Map.of("width", 360, "height", 740, "mobile", true, "deviceScaleFactor", 1));
+            driver.findElement(By.cssSelector("header button")).click();
+            wait.until(ExpectedConditions.visibilityOfElementLocated(By.id("rulesTitle")));
+            driver.findElement(By.cssSelector("dialog button")).click();
+            rigTestRow25();
+            driver.findElement(By.id("startBtn")).click();
+            awaitUpdate();
+            assertEquals(true, chrome.executeScript("return document.documentElement.scrollWidth <= innerWidth"));
+            var card = driver.findElement(By.id("3C"));
+            assertEquals("3 of Clubs", card.getAccessibleName());
+            card.sendKeys(org.openqa.selenium.Keys.ENTER);
+            awaitUpdate();
+            assertTopCardForAll("3C");
+        } finally {
+            chrome.executeCdpCommand("Emulation.clearDeviceMetricsOverride", java.util.Map.of());
+        }
+    }
+
     private int updates;
 
     private void awaitUpdate() {
         updates++;
         for (WebDriverWait wait : waits) {
             wait.until(driver -> String.valueOf(updates).equals(((JavascriptExecutor) driver)
-                    .executeScript("return document.body.dataset.update")));
+                    .executeScript("return document.querySelector('main')?.dataset.update")));
         }
     }
 
@@ -208,7 +235,7 @@ public class AcceptanceTest {
      * The assertCardsInPlayerHandUnplayable() method is used to assert that the specified cards are unplayable in the specified player's hand.
      * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the id of each element is contained in the specified cards string.
-     * It also asserts that each element is unplayable by clicking on it and asserting that an alert with the text "Invalid Selection" is present.
+     * It also asserts that each element is unplayable by clicking on it and asserting that inline feedback appears.
      * @param player The player to assert.
      * @param cardsStr The string representation of the cards to assert.
      */
@@ -216,9 +243,9 @@ public class AcceptanceTest {
         List<String> cards = Arrays.stream(cardsStr.split(" ")).toList();
         for (String card : cards) {
             waits.get(player).until(ExpectedConditions.elementToBeClickable(By.id(card))).click();
-            Alert alert = waits.get(player).until(ExpectedConditions.alertIsPresent());
-            assertEquals("Invalid Selection", alert.getText());
-            alert.accept();
+            var alert = waits.get(player).until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("[role=alert]")));
+            assertTrue(alert.getText().contains("Try another card"));
+
         }
     }
 

@@ -1,4 +1,4 @@
-name: Backend tests
+name: Game tests
 
 on:
   push:
@@ -21,10 +21,19 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - name: Check browser client syntax
-        run: node --check src/main/resources/static/app.js
-      - name: Run tests and package application
-        run: ./mvnw --batch-mode --no-transfer-progress -DbrowserTests=true clean verify
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Lint and test React client
+        working-directory: frontend
+        run: npm run lint && npm test
+      - name: Build client, run Java and Chrome tests, and package application
+        run: ./mvnw --batch-mode --no-transfer-progress -DskipNpmCi=true -DbrowserTests=true clean verify
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

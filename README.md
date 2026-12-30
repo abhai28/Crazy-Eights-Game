@@ -1,16 +1,22 @@
 # Crazy Eights
 
-A four-player card game built with Java 17, Spring Boot 4.2.1 and browser WebSockets.
+A four-player card game built with Java 17, Spring Boot 4.2.1, React 19, TypeScript and browser WebSockets.
 
 ## Run locally
 
-Install a JDK 17 and use the included Maven wrapper. In PowerShell run
+Install JDK 17 and Node.js 22.16+ with npm. Maven installs the locked frontend dependencies and packages the React application into the Spring Boot JAR. Use the included Maven wrapper. In PowerShell run
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-On macOS or Linux use `./mvnw spring-boot:run`. Open [localhost:8080](http://localhost:8080) in four independent tabs. Enter the same room code in each and select Register. Player 1 starts the game. Use another code for a separate table.
+On macOS or Linux use `./mvnw spring-boot:run`. Open [localhost:8080](http://localhost:8080) in four independent tabs. Enter the same room code in each and select **Join room**. Player 1 starts the game. Use another code for a separate table.
+
+## Frontend development
+
+Run the server as above. In another terminal, open the `frontend` directory and run `npm run dev`. Vite proxies the game WebSocket to port 8080. Use the URL printed by Vite for live updates. If you have already run `npm ci` in `frontend`, pass `-DskipNpmCi=true` to Maven to reuse those dependencies.
+
+The client renders the deck as SVGs in `src/Cards.tsx`. The browser stores only the seat token and room code between reloads. Turn validation and scoring remain on the server.
 
 ## Play
 
@@ -26,7 +32,7 @@ The browser keeps the seat token in session storage. Refresh the same tab to res
 
 ## Tests
 
-Run `./mvnw clean verify` for unit and live WebSocket tests. To include the 24 headless Chrome scenarios, install Chrome and run
+In `frontend`, run `npm run lint`, `npm test` and `npm run build` to check React code, run Vitest and build the type-checked bundle. From the repository root, run `./mvnw clean verify` for unit and live WebSocket tests. To include the 25 headless Chrome scenarios, install Chrome and run
 
 ```powershell
 .\mvnw.cmd "-DbrowserTests=true" clean verify
@@ -34,4 +40,4 @@ Run `./mvnw clean verify` for unit and live WebSocket tests. To include the 24 h
 
 Selenium Manager locates a compatible driver. To use a local driver, add `"-Dwebdriver.chrome.driver=C:\path\to\chromedriver.exe"`. The first build downloads dependencies.
 
-[GitHub Actions](.github/workflows/tests.yml) checks the JavaScript syntax and runs Maven verification with browser tests on pushes and pull requests. A manual run is available once the workflow is on the default branch. Failed runs upload Surefire reports.
+[GitHub Actions](.github/workflows/tests.yml) lints, tests and builds the React client and runs Maven verification with browser tests on pushes and pull requests. A manual run is available once the workflow is on the default branch. Failed runs upload Surefire reports.
