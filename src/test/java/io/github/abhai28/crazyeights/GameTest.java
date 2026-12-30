@@ -1,4 +1,4 @@
-package com.example.comp4004f22a3101077008;
+package io.github.abhai28.crazyeights;
 
 import org.junit.jupiter.api.Test;
 
@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class GameTest {
     GameLogic game = new GameLogic();
-    GameData gd = new NonRiggedData();
+    GameData gd = new GameData();
     @Test
     void testPopulateDeck(){
         game.populateDeck(gd.getCards());
@@ -43,76 +43,24 @@ public class GameTest {
         assertEquals(1,gd.getPlayers().get(0).handSize());
     }
 
-    @Test
-    void testCheckQueen(){
-        assertTrue(game.checkQueen("Q"));
-    }
-    @Test
-    void testCheckAces(){
-        assertTrue(game.checkAces("A"));
-    }
-    @Test
-    void testCheck8(){
-        assertTrue(game.check8("8"));
-    }
-    @Test
-    void testCheck2(){
-        assertTrue(game.check2("2"));
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "QD, QS, true", "2D, 2S, true", "AD, AS, true", "8S, 2D, true",
+            "4S, 2S, true", "4D, 2S, false", "QC, AD, false"
+    })
+    void matchesByRankSuitOrWildEight(String code, String top, boolean expected) {
+        Card candidate = new Card(code.substring(1), code.substring(0, 1));
+        Card pile = new Card(top.substring(1), top.substring(0, 1));
+        assertEquals(expected, game.matches(candidate, pile));
     }
 
     @Test
-    void testPlayCard(){
-        for(int i=0;i<4;i++){
-            Player p = new Player(i+1);
-            gd.getPlayers().add(p);
-        }
+    void deckHasNoDuplicatesAndOpeningCardCannotBeEight() {
         game.populateDeck(gd.getCards());
-        game.shuffleDeck(gd.getCards());
-        gd.setTopCard(game.startSetTopCard(gd.getCards()));
-        for(Player p : gd.getPlayers()){
-            game.startDealCards(gd.getCards(),gd.getPlayers(),p.getID()-1);
-        }
-        Card tc = new Card("S","Q");
-        gd.setTopCard(tc);
-        Card c = new Card("D","Q");
-        gd.getPlayers().get(0).cards.set(0,c);
-        String res = game.playCard(gd.getPlayers().get(0), "QD",gd.getTopCard());
-        assertEquals("QPlayed",res);
-
-        tc = new Card("S","2");
-        gd.setTopCard(tc);
-        c = new Card("D","2");
-        gd.getPlayers().get(0).cards.set(0,c);
-        res = game.playCard(gd.getPlayers().get(0), "2D",gd.getTopCard());
-        assertEquals("2Played",res);
-
-        tc = new  Card("S","A");
-        gd.setTopCard(tc);
-        c = new Card("D","A");
-        gd.getPlayers().get(0).cards.set(0,c);
-        res = game.playCard(gd.getPlayers().get(0), "AD",gd.getTopCard());
-        assertEquals("APlayed",res);
-
-        tc = new Card("S","2");
-        gd.setTopCard(tc);
-        c = new Card("S","8");
-        gd.getPlayers().get(0).cards.set(0,c);
-        res = game.playCard(gd.getPlayers().get(0), "8S",gd.getTopCard());
-        assertEquals("8Played",res);
-
-        tc = new Card("S","2");
-        gd.setTopCard(tc);
-        c = new Card("S","4");
-        gd.getPlayers().get(0).cards.set(0,c);
-        res = game.playCard(gd.getPlayers().get(0), "4S",gd.getTopCard());
-        assertEquals("Played",res);
-
-        tc = new Card("S","2");
-        gd.setTopCard(tc);
-        c = new Card("S","8");
-        gd.getPlayers().get(0).cards.set(0,c);
-        res = game.playCard(gd.getPlayers().get(0), "4D",gd.getTopCard());
-        assertEquals("notplayed",res);
+        assertEquals(52, gd.getCards().stream().distinct().count());
+        var deck = new ArrayList<>(java.util.List.of(new Card("H", "8"), new Card("S", "Q")));
+        assertEquals(Card.Rank.QUEEN, game.startSetTopCard(deck).rank());
+        assertThrows(IllegalArgumentException.class, () -> game.startSetTopCard(deck));
     }
 
     @Test

@@ -1,4 +1,4 @@
-package com.example.comp4004f22a3101077008;
+package io.github.abhai28.crazyeights;
 
 
 import org.junit.jupiter.api.Test;

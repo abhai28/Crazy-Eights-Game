@@ -1,0 +1,6 @@
+package io.github.abhai28.crazyeights;
+
+enum GameEvent {
+    STARTED, PLAYED, FIRST_OF_PAIR, PENALTY, EIGHT, SUIT_CHANGED, REVERSED,
+    DREW, MUST_PLAY, PLAYABLE, PASSED, ROUND_OVER, GAME_OVER, INVALID
+}
