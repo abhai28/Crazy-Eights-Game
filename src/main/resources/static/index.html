@@ -10,13 +10,17 @@
       integrity="sha384-ggOyR0iXCbMQv3Xipma34MD+dH/1fQ784/j6cY/iJTQUOhcWr7x9JvoRxT2MZw1T"
       crossorigin="anonymous"
     />
-    <script src="/webjars/jquery/jquery.min.js"></script>
-    <script src="/webjars/sockjs-client/sockjs.min.js"></script>
-    <script src="/webjars/stomp-websocket/stomp.min.js"></script>
-    <script src="app.js"></script>
+    <script defer src="app.js"></script>
   </head>
 
   <body>
+    <div class="container" role="status" id="status">Connecting…</div>
+    <div class="container">
+      <span id="playerID"></span>
+      <span id="turnID"></span>
+      <span id="direction"></span>
+    </div>
+    <div class="container" id="winMSG"></div>
     <div class="container" id="nav">
       <div class="col-9">
         <nav class="navbar">
@@ -30,13 +34,8 @@
             >
               Start Game
             </button>
-            <input
-              class="form-control mr-sm-2"
-              type="search"
-              style="visibility: hidden"
-              placeholder="Search"
-              aria-label="Search"
-            />
+            <label for="room">Room</label>
+            <input id="room" maxlength="24" value="MAIN" size="12" autocomplete="off" />
             <button
               class="btn btn-outline-success"
               id="usernameBtn"

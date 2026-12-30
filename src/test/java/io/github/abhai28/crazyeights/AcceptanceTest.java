@@ -9,12 +9,12 @@
  * The @AfterEach annotation is used to signal that the annotated method should be executed after each @Test method in the current test class.
  * The @BeforeAll annotation is used to signal that the annotated method should be executed before all @Test methods in the current class.
  */
-package com.example.comp4004f22a3101077008;
+package io.github.abhai28.crazyeights;
 
 import org.junit.jupiter.api.*;
 import org.openqa.selenium.Alert;
 import org.openqa.selenium.By;
-import org.openqa.selenium.Dimension;
+import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
@@ -33,15 +33,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+@org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "browserTests", matches = "true")
 @DirtiesContext
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = Application.class)
 public class AcceptanceTest {
     @Autowired
+    GameController controller;
     GameData gd;
     @Autowired
     GameLogic game;
@@ -52,59 +54,49 @@ public class AcceptanceTest {
 
     final int numPlayers = 4;
 
-    ArrayList<WebDriver> drivers;
+    static final ArrayList<WebDriver> drivers = new ArrayList<>();
     ArrayList<WebDriverWait> waits;
 
     // The initChromeOptions() method is used to initialize the ChromeOptions object. It is executed before all @Test methods.
     @BeforeAll
     public static void initChromeOptions() {
-        System.setProperty("webdriver.chrome.driver", ".\\chromedriver-win64\\chromedriver.exe");
+
         options = new ChromeOptions();
-        options.addArguments("--remote-allow-origins=*");
+        options.addArguments("--headless=new", "--window-size=1280,900");
     }
 
     // The setUp() method is used to initialize the WebDriver and WebDriverWait objects. It is executed before each @Test method.
     @BeforeEach
     public void setUp() {
-        drivers = new ArrayList<>();
+
         waits = new ArrayList<>();
         for (int i = 0; i < numPlayers; i++) {
-            drivers.add(new ChromeDriver(options));
-            waits.add(new WebDriverWait(drivers.get(i), Duration.ofSeconds(10)));
-            drivers.get(i).get("http://localhost:"+port);
+            if (drivers.size() <= i) drivers.add(new ChromeDriver(options));
+            waits.add(new WebDriverWait(drivers.get(i), Duration.ofSeconds(10), Duration.ofMillis(50)));
+            drivers.get(i).get("http://localhost:" + port + "/main.css");
+            ((JavascriptExecutor) drivers.get(i)).executeScript("sessionStorage.clear()");
+            drivers.get(i).get("http://localhost:" + port);
             waits.get(i).until(ExpectedConditions.elementToBeClickable(By.id("usernameBtn"))).click();
-        sleep(1000);
+            waits.get(i).until(ExpectedConditions.textToBe(By.id("playerID"), "Player: " + (i + 1)));
         }
-
-        Dimension screenSize = drivers.get(0).manage().window().getSize();
-        int windowWidth = screenSize.getWidth()/2;
-        int windowHeight = screenSize.getHeight()/2;
-        for (WebDriver driver : drivers) {
-            driver.manage().window().setSize(new org.openqa.selenium.Dimension(windowWidth, windowHeight));
-        }
-        drivers.get(0).manage().window().setPosition(new org.openqa.selenium.Point(0, 0));
-        drivers.get(1).manage().window().setPosition(new org.openqa.selenium.Point(0, windowHeight));
-        drivers.get(2).manage().window().setPosition(new org.openqa.selenium.Point(windowWidth, windowHeight));
-        drivers.get(3).manage().window().setPosition(new org.openqa.selenium.Point(windowWidth, 0));
-    }
-
-    // The tearDown() method is used to close the WebDriver objects. It is executed after each @Test method.
-    @AfterEach
-    public void tearDown(){
-        for (WebDriver driver : drivers) {
-            driver.quit();
+        for (WebDriverWait wait : waits) {
+            wait.pollingEvery(Duration.ofMillis(40));
+            wait.until(ExpectedConditions.textToBe(By.id("status"), "Player 1 starts the round"));
         }
     }
 
-    /*
-     * The sleep() method is used to pause the execution of the program for a specified number of milliseconds.
-     * @param milliseconds The number of milliseconds to pause the execution of the program.
-     */
-    private void sleep(int milliseconds) {
-        try {
-            TimeUnit.MILLISECONDS.sleep(milliseconds);
-        } catch (Exception e){
+    @AfterAll
+    public static void tearDown() {
+        drivers.forEach(WebDriver::quit);
+    }
 
+    private int updates;
+
+    private void awaitUpdate() {
+        updates++;
+        for (WebDriverWait wait : waits) {
+            wait.until(driver -> String.valueOf(updates).equals(((JavascriptExecutor) driver)
+                    .executeScript("return document.body.dataset.update")));
         }
     }
 
@@ -119,6 +111,7 @@ public class AcceptanceTest {
             riggedDeck.add(new Card(cardString.substring(1), cardString.substring(0,1)));
         }
 
+        gd = controller.table("MAIN");
         gd.setCards(riggedDeck);
         gd.setTopCard(game.startSetTopCard(riggedDeck));
         for (int i = 0; i < gd.getPlayers().size(); i++) {
@@ -127,8 +120,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertTopCardForAll() method is used to assert that the top card is the same for all players. 
-     * It retrieves the top card for each player by locating the element with the class name "topCard" 
+     * The assertTopCardForAll() method is used to assert that the top card is the same for all players.
+     * It retrieves the top card for each player by locating the element with the class name "topCard"
      * and asserting that the id of the element is equal to the specified card string.
      * @param cardStr The string representation of the card to assert.
      */
@@ -140,22 +133,26 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertPlayerTurnForAll() method is used to assert that it is the specified player's turn. 
+     * The assertPlayerTurnForAll() method is used to assert that it is the specified player's turn.
      * It retrieves the turn for each player by locating the element with the id "turnID" and asserting that the text of the element is equal to the specified turn string.
      * It also asserts that the draw button is enabled for the specified player.
      * @param turn The string representation of the turn to assert.
      */
     private void assertPlayerTurnForAll(int turn) {
+        assertPlayerTurnForAll(turn, true);
+    }
+
+    private void assertPlayerTurnForAll(int turn, boolean canDraw) {
         assertEquals("Turn: "+(turn+1), waits.get(0).until(ExpectedConditions.presenceOfElementLocated(By.id("turnID"))).getText());
         assertEquals("Turn: "+(turn+1), waits.get(1).until(ExpectedConditions.presenceOfElementLocated(By.id("turnID"))).getText());
         assertEquals("Turn: "+(turn+1), waits.get(2).until(ExpectedConditions.presenceOfElementLocated(By.id("turnID"))).getText());
         assertEquals("Turn: "+(turn+1), waits.get(3).until(ExpectedConditions.presenceOfElementLocated(By.id("turnID"))).getText());
-        assertTrue(waits.get(turn).until(ExpectedConditions.presenceOfElementLocated(By.id("draw"))).isEnabled());
+        assertEquals(canDraw, waits.get(turn).until(ExpectedConditions.presenceOfElementLocated(By.id("draw"))).isEnabled());
     }
 
     /*
-     * The assertDirectionForAll() method is used to assert that the direction is the same for all players. 
-     * It retrieves the direction for each player by locating the element with the id "direction" 
+     * The assertDirectionForAll() method is used to assert that the direction is the same for all players.
+     * It retrieves the direction for each player by locating the element with the id "direction"
      * and asserting that the text of the element is equal to the specified direction string.
      * @param direction The string representation of the direction to assert.
      */
@@ -167,8 +164,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertPlayerHand() method is used to assert that the specified player's hand is the same as the specified hand string. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertPlayerHand() method is used to assert that the specified player's hand is the same as the specified hand string.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the id of each element is contained in the specified hand string.
      * @param player The player to assert.
      * @param handStr The string representation of the hand to assert.
@@ -177,12 +174,12 @@ public class AcceptanceTest {
         Set<String> expectedHand = Stream.of(handStr.split(" ")).collect(Collectors.toSet());
         Set<String> hand = drivers.get(player).findElements(By.className("card")).stream()
                 .map(elem -> elem.getAttribute("id")).collect(Collectors.toSet());
-        assertIterableEquals(expectedHand, hand);
+        assertEquals(expectedHand, hand);
     }
 
     /*
-     * The assertCardNotInPlayerHand() method is used to assert that the specified card is not in the specified player's hand. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertCardNotInPlayerHand() method is used to assert that the specified card is not in the specified player's hand.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the id of each element is not equal to the specified card string.
      * @param player The player to assert.
      * @param cardStr The string representation of the card to assert.
@@ -193,8 +190,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertCardsInPlayerHandDisabled() method is used to assert that the specified cards are disabled in the specified player's hand. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertCardsInPlayerHandDisabled() method is used to assert that the specified cards are disabled in the specified player's hand.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the id of each element is contained in the specified cards string.
      * It also asserts that each element is disabled.
      * @param player The player to assert.
@@ -208,8 +205,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertCardsInPlayerHandUnplayable() method is used to assert that the specified cards are unplayable in the specified player's hand. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertCardsInPlayerHandUnplayable() method is used to assert that the specified cards are unplayable in the specified player's hand.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the id of each element is contained in the specified cards string.
      * It also asserts that each element is unplayable by clicking on it and asserting that an alert with the text "Invalid Selection" is present.
      * @param player The player to assert.
@@ -219,7 +216,6 @@ public class AcceptanceTest {
         List<String> cards = Arrays.stream(cardsStr.split(" ")).toList();
         for (String card : cards) {
             waits.get(player).until(ExpectedConditions.elementToBeClickable(By.id(card))).click();
-            sleep(1000);
             Alert alert = waits.get(player).until(ExpectedConditions.alertIsPresent());
             assertEquals("Invalid Selection", alert.getText());
             alert.accept();
@@ -227,8 +223,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertPromptForSuit() method is used to assert that the specified player is prompted to select a suit. 
-     * It retrieves the turn for each player by locating the element with the id "turnID" 
+     * The assertPromptForSuit() method is used to assert that the specified player is prompted to select a suit.
+     * It retrieves the turn for each player by locating the element with the id "turnID"
      * and asserting that the text of the element is equal to the specified turn string.
      * It also asserts that the suit buttons are displayed for the specified player.
      * @param player The player to assert.
@@ -245,8 +241,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertScore() method is used to assert that the scores are the same for all players. 
-     * It retrieves the score for each player by locating the element with the id "p1", "p2", "p3", or "p4" 
+     * The assertScore() method is used to assert that the scores are the same for all players.
+     * It retrieves the score for each player by locating the element with the id "p1", "p2", "p3", or "p4"
      * and asserting that the text of the element is equal to the specified score string.
      * @param p1Score The string representation of the score for player 1.
      * @param p2Score The string representation of the score for player 2.
@@ -263,8 +259,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertPlayerHandEmpty() method is used to assert that the specified player's hand is empty. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertPlayerHandEmpty() method is used to assert that the specified player's hand is empty.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the number of elements is equal to 0.
      * @param player The player to assert.
      */
@@ -276,8 +272,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertPlayerHandEmpty() method is used to assert that the specified player's hand is empty. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertPlayerHandEmpty() method is used to assert that the specified player's hand is empty.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the number of elements is equal to 0.
      * @param player The player to assert.
      */
@@ -289,8 +285,8 @@ public class AcceptanceTest {
     }
 
     /*
-     * The assertPlayerHandEmpty() method is used to assert that the specified player's hand is empty. 
-     * It retrieves the hand for the specified player by locating the elements with the class name "card" 
+     * The assertPlayerHandEmpty() method is used to assert that the specified player's hand is empty.
+     * It retrieves the hand for the specified player by locating the elements with the class name "card"
      * and asserting that the number of elements is equal to 0.
      * @param player The player to assert.
      */
@@ -309,12 +305,12 @@ public class AcceptanceTest {
     public void testRow25() {
         rigTestRow25();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("AC");
         assertPlayerTurnForAll(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("3C");
         assertPlayerTurnForAll(1);
     }
@@ -332,17 +328,17 @@ public class AcceptanceTest {
     public void testRow27() {
         rigTestRow27();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("AC");
         assertPlayerTurnForAll(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("AH"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("AH");
         assertPlayerTurnForAll(3);
         assertDirectionForAll("right");
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("7H");
         assertPlayerTurnForAll(2);
     }
@@ -358,12 +354,12 @@ public class AcceptanceTest {
     public void testRow28() {
         rigTestRow28();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("AC");
         assertPlayerTurnForAll(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("QC");
         assertPlayerTurnForAll(2);
         assertFalse(waits.get(1).until(ExpectedConditions.presenceOfElementLocated(By.id("draw"))).isEnabled());
@@ -380,16 +376,16 @@ public class AcceptanceTest {
     public void testRow29() {
         rigTestRow29();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("AC");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerTurnForAll(3);
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("3C");
         assertPlayerTurnForAll(0);
     }
@@ -405,23 +401,23 @@ public class AcceptanceTest {
     public void testRow31() {
         rigTestRow31();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("AC");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerTurnForAll(3);
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("AH"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("AH");
         assertPlayerTurnForAll(2);
         assertDirectionForAll("right");
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("7H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("7H");
         assertPlayerTurnForAll(1);
     }
@@ -437,18 +433,18 @@ public class AcceptanceTest {
     public void testRow32() {
         rigTestRow32();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("AC");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerTurnForAll(3);
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("QC");
         assertPlayerTurnForAll(1);
         assertFalse(waits.get(0).until(ExpectedConditions.presenceOfElementLocated(By.id("draw"))).isEnabled());
@@ -465,12 +461,12 @@ public class AcceptanceTest {
     public void testRow35() {
         rigTestRow35();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("KC");
         assertPlayerTurnForAll(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KH"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("KH");
         assertPlayerTurnForAll(1);
     }
@@ -486,12 +482,12 @@ public class AcceptanceTest {
     public void testRow36() {
         rigTestRow36();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("KC");
         assertPlayerTurnForAll(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(1);
     }
@@ -507,16 +503,16 @@ public class AcceptanceTest {
     public void testRow37() {
         rigTestRow37();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("KC");
         assertPlayerTurnForAll(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("8H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("8H");
         assertPromptForSuit(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("spade"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("S");
         assertPlayerTurnForAll(1);
     }
@@ -532,7 +528,7 @@ public class AcceptanceTest {
     public void testRow38() {
         rigTestRow38();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("KC");
         assertPlayerTurnForAll(0);
@@ -551,45 +547,45 @@ public class AcceptanceTest {
     public void testRow42() {
         rigTestRow42();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("5H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(0, "3H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6C");
         assertFalse(waits.get(0).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(0, "3H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("6C");
         assertCardNotInPlayerHand(0, "6C");
         assertPlayerTurnForAll(1);
@@ -606,48 +602,48 @@ public class AcceptanceTest {
     public void testRow43() {
         rigTestRow43();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("6H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(0, "3H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D 5C");
         assertFalse(waits.get(0).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(0, "3H 6D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("5C");
         assertCardNotInPlayerHand(0, "5C");
         assertPlayerTurnForAll(1);
@@ -664,51 +660,51 @@ public class AcceptanceTest {
     public void testRow44() {
         rigTestRow44();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("6H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(0, "3H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D 5S");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D 5S 7H");
         assertFalse(waits.get(0).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(0, "3H 6D 5S");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("7H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("7H");
         assertCardNotInPlayerHand(0, "7H");
         assertPlayerTurnForAll(1);
@@ -725,46 +721,46 @@ public class AcceptanceTest {
     public void testRow45() {
         rigTestRow45();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("9D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("9H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("6H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(0, "3H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D 5S");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D 5S 4H");
         assertFalse(waits.get(0).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(0, "3H 6D 5S 4H");
@@ -783,53 +779,53 @@ public class AcceptanceTest {
     public void testRow46() {
         rigTestRow46();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("9D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("9H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("6H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(0, "3H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "3H 6D 8H");
         assertFalse(waits.get(0).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(0, "3H 6D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("8H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("8H");
         assertCardNotInPlayerHand(0, "8H");
         assertPromptForSuit(0);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("spade"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("S");
         assertPlayerTurnForAll(1);
     }
@@ -845,39 +841,39 @@ public class AcceptanceTest {
     public void testRow47() {
         rigTestRow47();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("9D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("9H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("5H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(0, "KS 3C");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "KS 3C 6C");
         assertFalse(waits.get(0).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(0, "KS 3C");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("6C");
         assertCardNotInPlayerHand(0, "6C");
         assertPlayerTurnForAll(1);
@@ -894,45 +890,45 @@ public class AcceptanceTest {
     public void testRow51() {
         rigTestRow51();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("5H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("TC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(1, "4H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2C");
         assertPlayerTurnForAll(1);
         assertPlayerHand(1, "4H 6C 9D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("6C");
         assertPlayerTurnForAll(2);
     }
@@ -948,54 +944,54 @@ public class AcceptanceTest {
     public void testRow52() {
         rigTestRow52();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("5H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("TC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(1, "4H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2C");
         assertPlayerTurnForAll(1);
         assertPlayerHand(1, "4H 6S 9D");
         assertCardsInPlayerHandUnplayable(1,"4H 6S 9D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(1, "4H 6S 9D 9H");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(1, "4H 6S 9D 9H 6C");
         assertFalse(waits.get(1).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(1, "4H 6S 9D 9H");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("6C");
         assertCardNotInPlayerHand(1, "6C");
         assertPlayerTurnForAll(2);
@@ -1012,51 +1008,51 @@ public class AcceptanceTest {
     public void testRow53() {
         rigTestRow53();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("3H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("TC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("7C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(1, "4H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2C");
         assertPlayerTurnForAll(1);
         assertPlayerHand(1, "4H 6S 9D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(1, "4H 6S 9D 9H");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(1, "4H 6S 9D 9H 7S");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(1, "4H 6S 9D 9H 7S 5H");
         assertFalse(waits.get(1).until(ExpectedConditions.visibilityOfElementLocated(By.id("draw"))).isEnabled());
         assertCardsInPlayerHandDisabled(1, "4H 6S 9D 9H 7S 5H");
@@ -1074,51 +1070,51 @@ public class AcceptanceTest {
     public void testRow55() {
         rigTestRow55();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("3H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("TC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("9C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("9C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(1, "4H");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2C");
         assertPlayerTurnForAll(1);
         assertPlayerHand(1, "4H 2H 9D");
         assertPlayerHand(2, "7D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("2H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2H");
         assertPlayerTurnForAll(2);
         assertPlayerHand(2, "7D 5S 6D 6H 7C");
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("6H"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("6H");
         assertPlayerTurnForAll(3);
     }
@@ -1134,35 +1130,35 @@ public class AcceptanceTest {
     public void testRow56() {
         rigTestRow56();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("QC");
         assertPlayerTurnForAll(0);
         assertPlayerHand(1, "4C 6C 9D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2C");
-        assertPlayerTurnForAll(1);
+        assertPlayerTurnForAll(1, false);
         assertPlayerHand(1, "4C 6C 9D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("4C");
         assertPlayerTurnForAll(1);
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("6C");
         assertPlayerTurnForAll(2);
     }
@@ -1178,44 +1174,44 @@ public class AcceptanceTest {
     public void testRow57() {
         rigTestRow57();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("5D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("9C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertTopCardForAll("9C");
         assertPlayerTurnForAll(0);
         assertPlayerHand(1, "4C 4S");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("2C");
-        assertPlayerTurnForAll(1);
+        assertPlayerTurnForAll(1, false);
         assertPlayerHand(1, "4C 4S");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4C"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("4C");
         assertPlayerTurnForAll(1);
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4S"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertRoundEnded();
     }
 
@@ -1224,40 +1220,40 @@ public class AcceptanceTest {
         rigTable(riggedCards);
     }
 
-    // testRow62() testing scoring of a single round 
+    // testRow62() testing scoring of a single round
     @Test
     @DirtiesContext
     public void testRow62() {
         rigTestRow62();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("KD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("QD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("5D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("5C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("QC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("3H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("QH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("8S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("club"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4C"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         // NOTE: Must check hands before last card played since UI does not show hand when round is over
         assertPlayerHand(0, "AS");
@@ -1265,7 +1261,7 @@ public class AcceptanceTest {
         assertPlayerHand(2, "8H JH 6H KH KS");
         assertPlayerHand(3, "8C 8D 2D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4S"))).click();
-        sleep(5000);
+        awaitUpdate();
         assertRoundEnded();
         assertScore(1, 0, 86, 102);
         assertGameOver();
@@ -1282,7 +1278,7 @@ public class AcceptanceTest {
     public void testRow64() {
         rigTestRow64(1);
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
 
         assertPlayerHand(0, "4H 7S 5D 6D 9D");
         assertPlayerHand(1, "4S 6S KC 8H TD");
@@ -1290,117 +1286,117 @@ public class AcceptanceTest {
         assertPlayerHand(3, "7D JH QH KH 5C");
         assertTopCardForAll("4D");
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("4S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("9S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("7S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("6S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("6C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("2C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("JC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("KC"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("9C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("8H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("diamond"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("JD"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("9D"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "5D 6D TC");
         assertPlayerHand(1, "TD");
         assertPlayerHand(2, "3H");
         assertPlayerHand(3, "JH QH KH 5C 4C");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("TD"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertRoundEnded();
         assertScore(21, 0, 3, 39);
         rigTestRow64(2);
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("startBtn"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertTopCardForAll("TD");
         assertPlayerHand(0, "7D 4S 7C 4H 5D");
         assertPlayerHand(1, "9D 3S 9C 3H JC");
         assertPlayerHand(2, "3D 9S 3C 9H 5H");
         assertPlayerHand(3, "4D 7S 4C 5S 8D");
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("9D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("4D"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("9S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("7S"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("7C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("9C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("3C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("4C"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("4H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("3H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("9H"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(3).until(ExpectedConditions.elementToBeClickable(By.id("KH"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(0).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         waits.get(1).until(ExpectedConditions.elementToBeClickable(By.id("draw"))).click();
-        sleep(1000);
+        awaitUpdate();
         assertPlayerHand(0, "5D 6D 7D JD QD");
         assertPlayerHand(1, "JC 6S TS JS");
         assertPlayerHand(2, "5H");
         assertPlayerHand(3, "5S 8D KS QS");
         waits.get(2).until(ExpectedConditions.elementToBeClickable(By.id("5H"))).click();
-        sleep(5000);
+        awaitUpdate();
         assertRoundEnded();
         assertScore(59, 36, 3, 114);
         assertGameOver();

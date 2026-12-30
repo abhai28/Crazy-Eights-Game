@@ -1,0 +1,96 @@
+package io.github.abhai28.crazyeights;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.util.Map;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class WebSocketGameTest {
+    @LocalServerPort int port;
+    private final ObjectMapper json = new ObjectMapper();
+    private final HttpClient client = HttpClient.newHttpClient();
+
+    @Test
+    void roomsIsolateSecretsAndReconnectRestoresThePrivateHand() throws Exception {
+        try (var first = new Browser(); var second = new Browser(); var third = new Browser();
+             var fourth = new Browser(); var other = new Browser(); var resumed = new Browser()) {
+            first.join("A");
+            String token = first.next().get("token").asString();
+            other.join("B");
+            assertEquals(1, other.next().get("game").get("seat").asInt());
+            second.join("A");
+            first.next();
+            assertEquals(2, second.next().get("game").get("seat").asInt());
+            third.join("A");
+            first.next();
+            second.next();
+            third.next();
+            fourth.join("A");
+            for (Browser browser : new Browser[]{first, second, third, fourth}) {
+                assertEquals(4, browser.next().get("connected").asInt());
+            }
+            second.send(Map.of("action", "START"));
+            assertTrue(second.next().has("error"));
+            first.send(Map.of("action", "START"));
+            JsonNode hand = first.next().get("game").get("hand");
+            assertEquals(5, hand.size());
+            JsonNode peer = second.next();
+            assertFalse(peer.toString().contains(token));
+            for (JsonNode card : hand) assertFalse(peer.toString().contains("\"" + card.asString() + "\""));
+            assertTrue(other.messages.isEmpty());
+            second.send(Map.of("action", "DRAW"));
+            assertTrue(second.next().has("error"));
+            first.close();
+            assertEquals(3, second.next().get("connected").asInt());
+            resumed.send(Map.of("action", "JOIN", "room", "A", "token", token));
+            assertEquals(hand, resumed.next().get("game").get("hand"));
+            resumed.send(Map.of("action", "DRAW"));
+            assertEquals(6, resumed.next().get("game").get("hand").size());
+            assertTrue(other.messages.isEmpty());
+        }
+    }
+
+    private class Browser implements WebSocket.Listener, AutoCloseable {
+        final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
+        final StringBuilder buffer = new StringBuilder();
+        final WebSocket socket = client.newWebSocketBuilder()
+                .buildAsync(URI.create("ws://localhost:" + port + "/game"), this).join();
+
+        void join(String room) { send(Map.of("action", "JOIN", "room", room)); }
+        void send(Map<String, String> data) { socket.sendText(json.writeValueAsString(data), true).join(); }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
+            buffer.append(data);
+            if (last) {
+                messages.add(buffer.toString());
+                buffer.setLength(0);
+            }
+            ws.request(1);
+            return null;
+        }
+
+        JsonNode next() throws Exception {
+            String message = messages.poll(5, TimeUnit.SECONDS);
+            assertNotNull(message, "Timed out waiting for a game update");
+            return json.readTree(message);
+        }
+
+        @Override
+        public void close() {
+            if (!socket.isOutputClosed()) socket.sendClose(1000, "").join();
+        }
+    }
+}
