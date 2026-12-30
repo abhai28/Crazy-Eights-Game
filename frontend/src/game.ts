@@ -31,10 +31,22 @@ export type Game = {
   hand: Card[];
   scores: number[];
   canDraw: boolean;
+  canStart: boolean;
   required: Card | null;
   winner: number;
 };
+export const difficulties = ["EASY", "MEDIUM", "HARD"] as const;
+export type TableSettings = {
+  players: number;
+  bots: number;
+  difficulty: (typeof difficulties)[number];
+};
+export function seatName(seat: number, settings: TableSettings) {
+  const humans = settings.players - settings.bots;
+  return seat > humans ? "Bot " + (seat - humans) : "Player " + seat;
+}
 export type Snapshot = {
+  settings: TableSettings;
   room: string;
   token: string;
   connected: number;

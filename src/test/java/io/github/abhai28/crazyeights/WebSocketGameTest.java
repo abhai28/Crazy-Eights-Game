@@ -62,6 +62,66 @@ class WebSocketGameTest {
         }
     }
 
+    @Test
+    void mixedTableWaitsForHumansAndResumesAfterDisconnection() throws Exception {
+        try (var host = new Browser(); var friend = new Browser(); var extra = new Browser();
+             var resumed = new Browser()) {
+            var create = Map.of("action", "CREATE", "room", "MIXED",
+                    "settings", Map.of("players", 6, "bots", 4, "difficulty", "EASY"));
+            host.send(create);
+            assertEquals(4, host.next().get("settings").get("bots").asInt());
+            host.send(Map.of("action","START"));
+            assertTrue(host.next().has("error"));
+            friend.send(create);
+            assertTrue(friend.next().has("error"));
+            friend.join("MIXED");
+            var key = friend.next().get("token").asString();
+            assertEquals(2, host.next().get("connected").asInt());
+            extra.join("MIXED");
+            assertTrue(extra.next().has("error"));
+            host.send(Map.of("action","START"));
+            assertEquals(6,host.next().get("game").get("scores").size());
+            friend.close();
+            assertEquals(1,host.next().get("connected").asInt());
+            host.send(Map.of("action","DRAW"));
+            assertTrue(host.next().has("error"));
+            resumed.send(Map.of("action","JOIN","room","MIXED","token",key));
+            assertEquals("EASY",resumed.next().get("settings").get("difficulty").asString());
+            assertEquals(2,host.next().get("connected").asInt());
+        }
+    }
+
+    @Test
+    void soloTableAutomaticallyPlaysTheBotTurn() throws Exception {
+        try (var human = new Browser()) {
+            human.send(Map.of("action", "CREATE", "room", "SOLO",
+                    "settings", Map.of("players", 1, "bots", 0, "difficulty", "MEDIUM")));
+            assertTrue(human.next().has("error"));
+            human.send(Map.of("action", "CREATE", "room", "SOLO",
+                    "settings", Map.of("players", 2, "bots", 1, "difficulty", "MEDIUM")));
+            assertEquals(1,human.next().get("connected").asInt());
+            var table = controller.table("SOLO");
+            table.setTopCard(new Card("D","3"));
+            var first = table.getPlayers().get(0);
+            var second = table.getPlayers().get(1);
+            first.resetCards();
+            second.resetCards();
+            first.addCard(new Card("D","4"));
+            first.addCard(new Card("C","6"));
+            second.addCard(new Card("D","5"));
+            second.addCard(new Card("S","9"));
+            human.send(Map.of("action","START"));
+            human.next();
+            human.send(Map.of("action","PLAY","value","4D"));
+            assertEquals(2,human.next().get("game").get("turn").asInt());
+            var next = human.next().get("game");
+            assertEquals("5D",next.get("top").asString());
+            assertEquals(1,next.get("turn").asInt());
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired GameController controller;
+
     private class Browser implements WebSocket.Listener, AutoCloseable {
         final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
         final StringBuilder buffer = new StringBuilder();
@@ -69,7 +129,7 @@ class WebSocketGameTest {
                 .buildAsync(URI.create("ws://localhost:" + port + "/game"), this).join();
 
         void join(String room) { send(Map.of("action", "JOIN", "room", room)); }
-        void send(Map<String, String> data) { socket.sendText(json.writeValueAsString(data), true).join(); }
+        void send(Map<String, ?> data) { socket.sendText(json.writeValueAsString(data), true).join(); }
 
         @Override
         public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {

@@ -414,3 +414,113 @@ dt {
     transition: none !important;
   }
 }
+.modes,
+.levels,
+.sizes {
+  display: flex;
+  gap: 6px;
+}
+.modes,
+.levels {
+  padding: 4px;
+  border-radius: 14px;
+  background: #e6e8d7;
+}
+.modes {
+  margin-bottom: 12px;
+}
+.modes button,
+.levels button {
+  transition: transform 0.16s;
+  min-height: 42px;
+  flex: 1;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.modes button[aria-pressed="true"],
+.levels button[aria-pressed="true"] {
+  background: #095345;
+  color: var(--cream);
+  box-shadow: 0 2px var(--ink);
+}
+.configuring .mascot,
+.configuring .tagline {
+  display: none;
+}
+.configuring h1 {
+  font-size: clamp(36px, 7vh, 62px);
+  margin: 0 0 28px;
+}
+.configuring {
+  padding-block: 12px 36px;
+}
+.setup {
+  padding: 6px 0 14px;
+  border-bottom: 1px solid #102e2a38;
+  margin-bottom: 10px;
+}
+.sizes {
+  gap: 14px;
+}
+.sizes label {
+  flex: 1;
+  font-size: 15px;
+}
+.sizes select {
+  display: block;
+  font: inherit;
+  width: 100%;
+  background: #fffef6;
+  color: var(--ink);
+  border: 2px solid;
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 6px;
+  min-height: 46px;
+}
+.setup fieldset {
+  border: 0;
+  padding: 0;
+  margin: 14px 0 0;
+  min-width: 0;
+}
+.setup legend,
+.botLevel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.summary {
+  font-size: 14px;
+  color: #425f54;
+  margin-top: 8px;
+}
+.botLevel {
+  justify-content: center;
+  font-size: 14px;
+  margin: 14px 0 0;
+  color: var(--gold);
+  text-transform: capitalize;
+}
+@media (max-width: 600px) {
+  .configuring .meta {
+    margin-top: 22px;
+  }
+  .configuring h1 {
+    font-size: 10vw;
+    margin-bottom: 18px;
+  }
+  .modes button,
+  .levels button {
+    font-size: 14px;
+  }
+  .sizes label {
+    font-size: 14px;
+  }
+  .sizes select {
+    padding-inline: 6px;
+  }
+}

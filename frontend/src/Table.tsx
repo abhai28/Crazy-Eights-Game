@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ArrowRight,
+  Bot,
   Check,
   Copy,
   RotateCcw,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import { Face, Back, SymbolMark } from "./Cards";
 import {
+  seatName,
   canMatch,
   cardName,
   suits,
@@ -45,23 +47,28 @@ type Props = {
   send: (command: Move) => void;
   error: string;
 };
-function turnMessage({ game, connected }: Snapshot) {
+function turnMessage({ game, connected, settings }: Snapshot) {
   const { phase, turn, seat, required } = game;
-  if (connected !== 4) return connected + "/4 connected. Waiting for players.";
-  if (phase === "WAITING") return "Player " + turn + " starts the round";
+  const humans = settings.players - settings.bots;
+  const current = seatName(turn, settings);
+  if (connected !== humans)
+    return connected + "/" + humans + " connected. Waiting for players.";
+  if (phase === "WAITING" && turn > humans) {
+    return current + " leads. Player 1 starts the round.";
+  }
+  if (phase === "WAITING") return current + " starts the round";
   if (phase === "CHOOSING_SUIT") {
-    return seat === turn
-      ? "Choose a suit"
-      : "Player " + turn + " is choosing a suit";
+    return seat === turn ? "Choose a suit" : current + " is choosing a suit";
   }
   if (required) return "Play the " + cardName(required);
-  return seat === turn ? "Your turn" : "Player " + turn + "’s turn";
+  return seat === turn ? "Your turn" : current + "’s turn";
 }
 
 export function Table({ snapshot, busy, send, error }: Props) {
-  const { game, connected, room, revision } = snapshot;
+  const { game, connected, room, revision, settings } = snapshot;
   const { seat, turn, phase, scores, top, hand, direction, required } = game;
-  const ready = connected === 4;
+  const humans = settings.players - settings.bots;
+  const ready = connected === humans;
   const mine = ready && seat === turn;
   const active = phase === "PLAYING" || phase === "CHOOSING_SUIT";
   const choosing = phase === "CHOOSING_SUIT";
@@ -73,7 +80,9 @@ export function Table({ snapshot, busy, send, error }: Props) {
         <span id="playerID">Player: {seat}</span>
         {active && (
           <>
-            <span id="turnID">Turn: {turn}</span>
+            <span id="turnID">
+              Turn: {turn > humans ? seatName(turn, settings) : turn}
+            </span>
             <span id="direction">
               {direction === "left" ? (
                 <RotateCcw size={17} />
@@ -85,12 +94,23 @@ export function Table({ snapshot, busy, send, error }: Props) {
           </>
         )}
       </div>
+      {settings.bots > 0 && (
+        <div className="botLevel">
+          <Bot size={17} />
+          {settings.bots} {settings.bots === 1 ? "bot" : "bots"} ·{" "}
+          {settings.difficulty.toLowerCase()}
+        </div>
+      )}
       <ol className="scores" aria-label="Scores">
         {scores.map((score, i) => (
           <li key={i} className={turn === i + 1 && !finished ? "current" : ""}>
-            <SymbolMark suit={Object.keys(suits)[i] as Suit} />
+            {i >= humans ? (
+              <Bot size={18} />
+            ) : (
+              <SymbolMark suit={Object.keys(suits)[i % 4] as Suit} />
+            )}
             <span id={"p" + (i + 1)}>
-              Player {i + 1}: {score}
+              {seatName(i + 1, settings)}: {score}
             </span>
             {seat === i + 1 && <small>You</small>}
           </li>
@@ -101,7 +121,9 @@ export function Table({ snapshot, busy, send, error }: Props) {
         {finished ? (
           <>
             <Trophy size={58} />
-            <h1 id="winMSG">WINNER IS PLAYER {game.winner}</h1>
+            <h1 id="winMSG">
+              WINNER IS {seatName(game.winner, settings).toUpperCase()}
+            </h1>
             <button
               className="action"
               onClick={() => {
@@ -131,7 +153,7 @@ export function Table({ snapshot, busy, send, error }: Props) {
         <button
           className="action"
           id="startBtn"
-          hidden={phase !== "WAITING" || !mine}
+          hidden={!game.canStart || !ready}
           disabled={busy}
           onClick={() => send({ action: "START" })}
         >

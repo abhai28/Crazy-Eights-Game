@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client";
 import { ArrowRight, CircleHelp, Shuffle, Users, X } from "lucide-react";
 import "@fontsource/caprasimo/latin.css";
 import "@fontsource-variable/dm-sans";
-import { newRoom, normalizeRoom } from "./game";
+import { newRoom, normalizeRoom, type TableSettings } from "./game";
 import { useGame } from "./useGame";
+import { Setup } from "./Setup";
 import { Table } from "./Table";
 import mascot from "./mascot.svg";
 import "./styles.css";
@@ -34,8 +35,8 @@ function Rules() {
           </button>
           <h2 id="rulesTitle">How to play</h2>
           <p>
-            Four players start with five cards each. Empty your hand first to
-            end the round.
+            Two to six players start with five cards each. Empty your hand first
+            to end the round.
           </p>
           <h3>On your turn</h3>
           <p>
@@ -75,7 +76,7 @@ function Lobby({
   error,
 }: {
   busy: boolean;
-  join: (room: string) => void;
+  join: (room: string, settings?: TableSettings) => void;
   error: string;
 }) {
   const [code, setCode] = useState(
@@ -84,8 +85,17 @@ function Lobby({
       sessionStorage.getItem("room") ??
       "MAIN",
   );
+  const [creating, setCreating] = useState(false);
+  const [settings, setSettings] = useState<TableSettings>({
+    players: 4,
+    bots: 3,
+    difficulty: "MEDIUM",
+  });
+  const [customCode, setCustomCode] = useState(newRoom);
+  const roomCode = creating ? customCode : code;
+  const editCode = creating ? setCustomCode : setCode;
   return (
-    <main className="lobby">
+    <main className={creating ? "lobby configuring" : "lobby"}>
       <img className="mascot" src={mascot} alt="" />
       <h1>
         Crazy <em>Eights</em>
@@ -97,15 +107,33 @@ function Lobby({
         className="paper join"
         onSubmit={(e) => {
           e.preventDefault();
-          join(code);
+          join(roomCode, creating ? settings : undefined);
         }}
       >
+        <div className="modes" role="group" aria-label="Game mode">
+          <button
+            type="button"
+            aria-pressed={!creating}
+            onClick={() => setCreating(false)}
+          >
+            Join room
+          </button>
+          <button
+            type="button"
+            id="newGame"
+            aria-pressed={creating}
+            onClick={() => setCreating(true)}
+          >
+            Create game
+          </button>
+        </div>
+        {creating && <Setup settings={settings} onChange={setSettings} />}
         <div className="formTop">
           <label htmlFor="room">Room code</label>
           <button
             type="button"
             className="random"
-            onClick={() => setCode(newRoom())}
+            onClick={() => editCode(newRoom())}
           >
             <Shuffle size={15} />
             Randomize
@@ -116,23 +144,28 @@ function Lobby({
             id="room"
             spellCheck={false}
             maxLength={24}
-            value={code}
+            value={roomCode}
             autoComplete="off"
             autoCapitalize="characters"
             placeholder="Enter code"
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            onChange={(e) => editCode(e.target.value.toUpperCase())}
           />
           <button className="action" id="joinRoom" disabled={busy}>
-            Join room <ArrowRight size={21} />
+            {creating ? "Create room" : "Join room"} <ArrowRight size={21} />
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
         <p className="hint">
-          Use the same code as your friends to play together.
+          {creating
+            ? settings.bots === settings.players - 1
+              ? "Ready for solo play. No other tabs needed."
+              : "Share this code with the other human players."
+            : "Enter a friend’s code or create a game with bots."}
         </p>
       </form>
       <div className="meta">
-        <Users size={17} />4 players <span /> 52 cards <span /> 100 points
+        <Users size={17} />
+        2–6 players <span /> 52 cards <span /> 100 points
       </div>
     </main>
   );

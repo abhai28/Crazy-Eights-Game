@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { normalizeRoom, type Move, type Snapshot } from "./game";
+import {
+  normalizeRoom,
+  type Move,
+  type TableSettings,
+  type Snapshot,
+} from "./game";
 
 type Connection = "Connecting" | "Online" | "Reconnecting" | "Closed";
 
@@ -79,17 +84,23 @@ export function useGame() {
     };
   }, []);
   const busy = connection !== "Online" || pending;
-  function send(command: Move | { action: "JOIN"; room: string }) {
+  function send(
+    command:
+      | Move
+      | { action: "JOIN"; room: string }
+      | { action: "CREATE"; room: string; settings: TableSettings },
+  ) {
     if (busy || channel.current?.readyState !== WebSocket.OPEN) return;
     setPending(true);
     setError("");
     channel.current.send(JSON.stringify(command));
   }
-  function join(value: string) {
+  function join(value: string, settings?: TableSettings) {
     const room = normalizeRoom(value);
     if (!room)
       return setError("Use 1–24 letters, numbers, dashes or underscores.");
-    send({ action: "JOIN", room });
+    if (settings) send({ action: "CREATE", room, settings });
+    else send({ action: "JOIN", room });
   }
   return { connection, snapshot, error, busy, join, send };
 }

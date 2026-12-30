@@ -8,11 +8,12 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** One four-seat table. Each command and disconnect updates the table atomically. */
+/** One game table. Each command and disconnect updates the table atomically. */
 public class GameService {
-    private static final int SEATS = 4;
+    private final TableSettings settings;
+    private final BotStrategy bot;
     private static final int SCORE_LIMIT = 100;
-    private static final Pattern PLAY = Pattern.compile("[1-4] [A2-9TJQK][SCDH]");
+    private static final Pattern PLAY = Pattern.compile("[1-6] [A2-9TJQK][SCDH]");
 
     enum Phase { WAITING, PLAYING, CHOOSING_SUIT, FINISHED }
 
@@ -27,6 +28,12 @@ public class GameService {
     private boolean completingPair;
 
     public GameService(GameLogic rules, GameData table) {
+        this(rules, table, TableSettings.DEFAULT);
+    }
+
+    GameService(GameLogic rules, GameData table, TableSettings settings) {
+        this.settings = settings;
+        this.bot = new BotStrategy(settings.difficulty(), java.util.random.RandomGenerator.getDefault());
         this.rules = rules;
         this.table = table;
     }
@@ -36,11 +43,11 @@ public class GameService {
     }
 
     synchronized Integer join(String session) {
-        if (seated(session) || phase != Phase.WAITING || seats.size() == SEATS) {
+        if (seated(session) || phase != Phase.WAITING || seats.size() == settings.humans()) {
             return null;
         }
         if (seats.isEmpty()) {
-            for (int id = 1; id <= SEATS; id++) {
+            for (int id = 1; id <= settings.players(); id++) {
                 table.addPlayer(new Player(id));
             }
             dealRound(1);
@@ -61,7 +68,7 @@ public class GameService {
     }
 
     synchronized GameEvent start(String session) {
-        if (phase != Phase.WAITING || seats.size() != SEATS || !ownsTurn(session)) {
+        if (phase != Phase.WAITING || seats.size() != settings.humans() || !canStart(session)) {
             return null;
         }
         phase = Phase.PLAYING;
@@ -75,14 +82,22 @@ public class GameService {
         if (command == null || !PLAY.matcher(command).matches() || !command.startsWith(turn())) {
             return invalidPlay();
         }
+        return playCard(command.substring(2));
+    }
+
+    private boolean legal(Player actor, Card card) {
+        return rules.matches(card, table.getTopCard()) && (requiredCard == null || requiredCard == card)
+                && (!pairRequired || rules.canFollow(actor, card));
+    }
+
+    private GameEvent playCard(String code) {
         Player actor = player(table.getCurrentPlayer());
-        int index = actor.getCardIndex(command.substring(2, 3), command.substring(3));
+        int index = actor.getCardIndex(code.substring(0, 1), code.substring(1));
         if (index < 0) {
             return invalidPlay();
         }
         Card card = actor.getCard(index);
-        if (!rules.matches(card, table.getTopCard()) || (requiredCard != null && requiredCard != card)
-                || (pairRequired && !rules.canFollow(actor, card))) {
+        if (!legal(actor, card)) {
             return invalidPlay();
         }
 
@@ -141,6 +156,10 @@ public class GameService {
         if (phase != Phase.CHOOSING_SUIT || !ownsTurn(session) || suit == null || !suit.matches("[SCDH]")) {
             return null;
         }
+        return declareSuit(suit);
+    }
+
+    private GameEvent declareSuit(String suit) {
         table.setTopCard(Card.declaredSuit(suit));
         phase = Phase.PLAYING;
         if (!completingPair) {
@@ -154,6 +173,10 @@ public class GameService {
                 || requiredCard != null || draws >= 3 || pairRequired) {
             return null;
         }
+        return drawCard();
+    }
+
+    private GameEvent drawCard() {
         Player actor = player(table.getCurrentPlayer());
         if (!rules.drawCard(table.getCards(), actor)) {
             return finishRound();
@@ -183,7 +206,7 @@ public class GameService {
             winner = table.getPlayers().stream().min(Comparator.comparingInt(Player::getScore)).orElseThrow().getID();
             return GAME_OVER;
         }
-        dealRound(table.getNextRound() % SEATS + 1);
+        dealRound(table.getNextRound() % settings.players() + 1);
         return ROUND_OVER;
     }
 
@@ -205,13 +228,36 @@ public class GameService {
 
     private void advance(int steps) {
         int delta = table.getDirection().step * steps;
-        table.setCurrentPlayer(1 + Math.floorMod(table.getCurrentPlayer() - 1 + delta, SEATS));
+        table.setCurrentPlayer(1 + Math.floorMod(table.getCurrentPlayer() - 1 + delta, settings.players()));
         resetDraws();
     }
 
     private void resetDraws() {
         draws = 0;
         requiredCard = null;
+    }
+
+    private boolean canStart(String session) {
+        int starter = table.getCurrentPlayer();
+        // When a bot opens the next round, let the host acknowledge the scores first.
+        return seats.getOrDefault(session, 0) == (settings.isBot(starter) ? 1 : starter);
+    }
+
+    synchronized boolean botTurn() {
+        return (phase == Phase.PLAYING || phase == Phase.CHOOSING_SUIT)
+                && settings.isBot(table.getCurrentPlayer());
+    }
+
+    synchronized GameEvent botStep() {
+        if (!botTurn()) return null;
+        Player actor = player(table.getCurrentPlayer());
+        List<Card> hand = actor.hand();
+        if (phase == Phase.CHOOSING_SUIT) {
+            return declareSuit(bot.chooseSuit(hand).name());
+        }
+        List<Card> legal = hand.stream().filter(card -> legal(actor, card)).toList();
+        if (legal.isEmpty()) return drawCard();
+        return playCard(bot.chooseCard(legal, hand).code());
     }
 
     private boolean ownsTurn(String session) {
@@ -227,7 +273,7 @@ public class GameService {
     private int winner;
 
     record View(int seat, Phase phase, int turn, String direction, String top, List<String> hand,
-                List<Integer> scores, boolean canDraw, String required, int winner) {}
+                List<Integer> scores, boolean canDraw, String required, int winner, boolean canStart) {}
 
     synchronized View view(String key) {
         int seat = seats.get(key);
@@ -237,6 +283,7 @@ public class GameService {
                 active ? player(seat).hand().stream().map(Card::code).toList() : List.of(),
                 table.getPlayers().stream().map(Player::getScore).toList(),
                 phase == Phase.PLAYING && ownsTurn(key) && requiredCard == null && draws < 3 && !pairRequired,
-                ownsTurn(key) && requiredCard != null ? requiredCard.code() : null, winner);
+                ownsTurn(key) && requiredCard != null ? requiredCard.code() : null, winner,
+                phase == Phase.WAITING && canStart(key));
     }
 }
