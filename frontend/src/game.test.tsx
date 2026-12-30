@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Face } from "./Cards";
 import {
   suits,
+  seatName,
   ranks,
   normalizeRoom,
   newRoom,
@@ -41,5 +42,21 @@ describe("playing cards", () => {
     expect(canMatch("JS", "C")).toBe(false);
     expect(canMatch("JS", "3H")).toBe(false);
     expect(canMatch("8H", null)).toBe(false);
+  });
+});
+
+describe("table seats", () => {
+  it("numbers bots after human seats for each supported table size", () => {
+    for (let players = 2; players <= 6; players++) {
+      for (let bots = 0; bots < players; bots++) {
+        const humans = players - bots;
+        const settings = { players, bots, difficulty: "MEDIUM" as const };
+        expect(seatName(humans, settings)).toBe("Player " + humans);
+        if (bots > 0) {
+          expect(seatName(humans + 1, settings)).toBe("Bot 1");
+          expect(seatName(players, settings)).toBe("Bot " + bots);
+        }
+      }
+    }
   });
 });

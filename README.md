@@ -1,6 +1,6 @@
 # Crazy Eights
 
-A four-player card game built with Java 17, Spring Boot 4.2.1, React 19, TypeScript and browser WebSockets.
+A card game for 2–6 players built with Java 17, Spring Boot 4.2.1, React 19, TypeScript and browser WebSockets.
 
 ## Run locally
 
@@ -10,7 +10,15 @@ Install JDK 17 and Node.js 22.16+ with npm. Maven installs the locked frontend d
 .\mvnw.cmd spring-boot:run
 ```
 
-On macOS or Linux use `./mvnw spring-boot:run`. Open [localhost:8080](http://localhost:8080) in four independent tabs. Enter the same room code in each and select **Join room**. Player 1 starts the game. Use another code for a separate table.
+On macOS or Linux use `./mvnw spring-boot:run`. Open [localhost:8080](http://localhost:8080) and select **Create game**. Pick 2–6 total players, including yourself, and choose how many seats to fill with AI opponents. Select **Create room** and then **Start round** once all human players have joined.
+
+- **Solo play** uses one human seat. For a duel, choose 2 players and 1 bot.
+- **Mixed tables** reserve the remaining seats for friends. For example, 5 players with 3 bots needs two people. Each friend selects **Join room** and enters the room code.
+- **Human-only tables** use zero bots. Joining an unused code directly still creates the original four-human room.
+
+One difficulty applies to all bots for the match. Easy picks a random legal move. Medium sheds high-point cards first. Hard favors follow-up plays, skips and draw penalties while holding eights in reserve. Bots use only their hand and legal moves. They draw, choose suits and play pairs under the same rules as humans.
+
+The starting seat rotates between rounds. If a bot leads, Player 1 starts the round after everyone has seen the scores. Bots pause whenever a human disconnects.
 
 ## Frontend development
 
@@ -32,7 +40,7 @@ The browser keeps the seat token in session storage. Refresh the same tab to res
 
 ## Tests
 
-In `frontend`, run `npm run lint`, `npm test` and `npm run build` to check React code, run Vitest and build the type-checked bundle. From the repository root, run `./mvnw clean verify` for unit and live WebSocket tests. To include the 25 headless Chrome scenarios, install Chrome and run
+In `frontend`, run `npm run lint`, `npm test` and `npm run build` to check React code, run Vitest and build the type-checked bundle. From the repository root, run `./mvnw clean verify` for unit and live WebSocket tests. To include the 26 headless Chrome scenarios, install Chrome and run
 
 ```powershell
 .\mvnw.cmd "-DbrowserTests=true" clean verify
